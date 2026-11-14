@@ -209,10 +209,10 @@ function summarize(x::Ctd)
         end
         if "time" in k && !isnothing(x.metadata["time"])
             time = x.metadata["time"]
-            if length(time) == 1
-                println("  time:        ", time)
-            else
+            if time isa Vector
                 println("  time:          $(length(time)) values, from $(time[1]) to $(time[end])")
+            else
+                println("  time:        ", time)
             end
         end
         if "header" in keys(x.metadata)
