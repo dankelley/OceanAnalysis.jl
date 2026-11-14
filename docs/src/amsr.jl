@@ -1,6 +1,8 @@
 using OceanAnalysis
 using GLMakie # or CairoMakie
-file = get_amsr()
+using Dates
+date = Dates.Date("2026-10-04") # for example
+file = get_amsr(date)
 sst = read_amsr(file, "SST");
 
 title = "SST " * sst["time_coverage_start"][1:10] *
