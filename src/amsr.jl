@@ -15,6 +15,29 @@ function average_amsr_passes(pass1, pass2)
     return n == 0 ? missing : s / n
 end
 
+
+#println(amsr_latest("daily"))
+#println(amsr_latest("3day"))
+#println(amsr_latest("weekly"))
+#println(amsr_latest("monthly"))
+function amsr_latest(type="3day", server="https://data.remss.com/amsr2/ocean/L3/v08.2")
+    permitted = ["daily", "3day", "weekly", "monthly"]
+    type in permitted || error("type=\"type\" not permitted; use one of: $permitted")
+    url = ifelse(type in ["daily", "3day"], "$server/$type/$(year(today()))", "$server/$type/")
+    buf = IOBuffer()
+    Downloads.download(url, buf; headers=["User-Agent" => "Mozzilla/5.0"])
+    html = String(take!(buf))
+    files = unique(m.match for m in eachmatch(r"[\w.-]+\.nc", html))
+    if type == "monthly"
+        m = match(r"\d{4}-\d{2}", files[end])
+    else
+        m = match(r"\d{4}-\d{2}-\d{2}", files[end])
+    end
+    return String(m.match)
+end
+
+
+
 """
     read_amsr(filename::String, field::String="SST"; debug=0)
 
@@ -83,43 +106,35 @@ end
 export read_amsr
 
 """
-    get_amsr(date::Date=Dates.today(); type::String="3day", destdir::String=".",
-             server::String="https://data.remss.com/amsr2/ocean/L3/v08.2", debug::Integer=0)
+    get_amsr(date::Union{Symbol,String}=:latest;
+        type::String="3day", destdir::String=".",
+        server::String="https://data.remss.com/amsr2/ocean/L3/v08.2", debug::Integer=0)
 
 Download (or use an existing) file containing Advanced Microwave Scanning
 Radiometer data file.
 
-This function works by constructing a filename to be downloaded,
-based on the specified time and data type. If such a file
-already exists in `destdir`, then it is not downloaded again,
-on the assumption that files on the remote server are not changed
-over time.
-
-If `date` is not specified, it defaults to today's date. To avoid errors of
-the server not yet having data for that time, `get_amsr` shifts the time
-backwards, depending on `type`, in an attempt to get the most recent data.
-If these shifts are insufficient, an error will be reported. The solution
-is to specify an appropriate date, and for that purpose it makes sense for
-the user to visit https://data.remss.com/amsr2/ocean/L3/v08.2 and
-then select the subdirectory with a name that suggests the desired
-`type`.
+This function works by constructing a filename to be downloaded from
+the given `server`, based on the specified `date` and `type`. If such a file
+already exists in `destdir`, then it is not downloaded again, on the
+assumption that files on the remote server are not changed over time.
 
 See [`read_amsr`](@ref), [`subset_amsr`](@ref) and [`plot_amsr`](@ref) for how
 to deal with the files downloaded by `get_amsr`.
 
-For code-maintenance reference, the following are sample URLs (valid as of 2026-08-23) for
-the four possible values of `type`:
+For code-maintenance reference, the following are sample URLs (valid as of
+2026-11-18) for the four possible values of `type`:
 
 * `"daily"`: https://data.remss.com/amsr2/ocean/L3/v08.2/daily/2026/RSS_AMSR2_ocean_L3_daily_2026-08-20_v08.2.nc
 * `"3day"`: https://data.remss.com/amsr2/ocean/L3/v08.2/3day/2026/RSS_AMSR2_ocean_L3_3day_2026-08-20_v08.2.nc
-* `"monthly"`: https://data.remss.com/amsr2/ocean/L3/v08.2/monthly/RSS_AMSR2_ocean_L3_monthly_2026-06_v08.2.nc
 * `"weekly"`: https://data.remss.com/amsr2/ocean/L3/v08.2/weekly/RSS_AMSR2_ocean_L3_weekly_2026-08-08_v08.2.nc
+* `"monthly"`: https://data.remss.com/amsr2/ocean/L3/v08.2/monthly/RSS_AMSR2_ocean_L3_monthly_2026-06_v08.2.nc
 
 # Arguments
-- `date` a Date object specifying a day for which data are sought. The
-  default value is today's date. Note that the day gets shifted earlier,
-  depending on the value of `type`, as e.g. monthly data only become
-  available after the month is finished.
+
+- `date` either `:latest`, to get the latest file of type `type`,
+  or a String indicating the date of such a file. If the latter,
+  it must be of the form `"yyyy-mm-dd"` unless `type` is `monthly`,
+  in which case it must be of the form `"yyyy-mm"`.
 
 # Keywords
 
@@ -149,35 +164,37 @@ the four possible values of `type`:
 $DEBUG_TEMPLATE
 
 # Return value
+
 `get_amsr` returns a String that is the full pathname of the downloaded file,
-which may be supplied as the first argument of [`read_amsr`](@ref). In
-many cases, the goal may be to plot the data, and for that, [`plot_amsr`](@ref)
-may prove useful.
+which may be supplied as the first argument of [`read_amsr`](@ref).
 """
-function get_amsr(date::Date=Dates.today(); type::String="3day", destdir::String=".",
-    server::String="https://data.remss.com/amsr2/ocean/L3/v08.2", debug::Integer=0)::String
+function get_amsr(date::Union{Symbol,String}=:latest;
+    type::String="3day", destdir::String=".",
+    server::String="https://data.remss.com/amsr2/ocean/L3/v08.2", debug::Integer=0)
     oad(debug, "get_amsr() START")
-    oad(debug, "  date=\"$date\"")
-    oad(debug, "  type=\"$type\"")
-    oad(debug, "  destdir=\"$destdir\"")
-    oad(debug, "  server=\"$server\"")
+    oad(debug, "    • date=$(repr(date))")
+    oad(debug, "    • type=\"$type\"")
+    oad(debug, "    • destdir=\"$destdir\"")
+    oad(debug, "    • server=\"$server\"")
+    if date isa Symbol
+        date == :latest || error("if date is a Symbol, it must be :latest")
+        date = amsr_latest(type)
+        oad(debug, "    converted date=:latest to \"$date\"")
+    end
+    #println("DAN date=\"$date\" $(typeof(date))")
+
     if type == "daily"
-        if date == Dates.today()
-            date = date - Dates.Day(3)
-        end
         # https://data.remss.com/amsr2/ocean/L3/v08.2/daily/2026/RSS_AMSR2_ocean_L3_daily_2026-08-20_v08.2.nc
-        destfile = "RSS_AMSR2_ocean_L3_$(type)_$(year(date))-$(lpad(month(date), 2, '0'))-$(lpad(day(date), 2, '0'))_v08.2.nc"
-        url = "$(server)/$(type)/$(year(date))/$destfile"
+        destfile = "RSS_AMSR2_ocean_L3_$(type)_$(date)_v08.2.nc"
+        #println("DAN destfile: $destfile")
+        url = "$(server)/$(type)/$(date[1:4])/$(destfile)"
+        #println("DAN url: $destfile")
     elseif type == "3day"
-        if date == Dates.today()
-            date = date - Dates.Day(4)
-        end
         # https://data.remss.com/amsr2/ocean/L3/v08.2/3day/2026/RSS_AMSR2_ocean_L3_3day_2026-08-20_v08.2.nc
-        destfile = @sprintf(
-            "RSS_AMSR2_ocean_L3_%s_%04d-%02d-%02d_v08.2.nc",
-            type, year(date), month(date), day(date))
-        url = @sprintf("%s/%s/%d/%s", server, type, year(date), destfile)
+        destfile = "RSS_AMSR2_ocean_L3_$(type)_$(date)_v08.2.nc"
+        url = "$(server)/$(type)/$(date[1:4])/$(destfile)"
     elseif type == "monthly"
+        # FIXME
         # https://data.remss.com/amsr2/ocean/L3/v08.2/monthly/RSS_AMSR2_ocean_L3_monthly_2026-06_v08.2.nc
         if date == Dates.today()
             date = date - Dates.Month(2)
@@ -200,18 +217,19 @@ function get_amsr(date::Date=Dates.today(); type::String="3day", destdir::String
         error("type must be one of: \"3day\", \"daily\", \"monthly\" or \"weekly\" but it is \"$(type)\"")
     end
     destpath = expanduser(joinpath(destdir, destfile))
-    oad(debug, "  destpath: '$destpath'")
-    oad(debug, "  url: '$url'")
     if !isfile(destpath)
-        oad(debug, "  will try to download destpath from url")
+        oad(debug, "    will try to download destpath from url, where")
+        oad(debug, "        destpath=\"$destpath\"")
+        oad(debug, "        url=\"$url\"")
         try
             Downloads.download(url, destpath)
         catch err
             isfile(destpath) && rm(destpath; force=true) # clean up
-            error("Failed to download $url: $err")
+            error("Failed to download; error is $err")
         end
+        oad(debug, "    file downloaded successfully")
     else
-        oad(debug, "  $destpath not downloaded, since it already exists")
+        oad(debug, "    $destpath not downloaded, since it already exists")
     end
     oad(debug, "END get_amsr()")
     destpath
