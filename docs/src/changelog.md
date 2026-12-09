@@ -14,9 +14,9 @@ Release notes:
 
 ### Added
 
-- FIXME: add content here
-
-
+- `get_tidedata()` returns information about tidal constituents. This is useful
+  generally, and it is a (small) step towards the possible addition of tidal
+  analysis, comparable to `tidem()` in the `oce` R package.
 
 - `get_tide_gauge_file()` no longer returns the ID, which is of limited utility
 
