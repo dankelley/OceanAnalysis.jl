@@ -2,15 +2,23 @@
 
 Release notes:
 
+## Changelog from version 0.2.23 to version 0.2.24
+
+### Changed
+
+-
+
+### Added
+
+-
+
+
+
 ## Changelog from version 0.2.22 to version 0.2.23
 
 ### Changed
 
-## Changelog from version 0.2.21 to version 0.2.22
-
-### Changed
-
-- FIXME: add content here
+-
 
 ### Added
 
@@ -18,14 +26,21 @@ Release notes:
   generally, and it is a (small) step towards the possible addition of tidal
   analysis, comparable to `tidem()` in the `oce` R package.
 
-- `get_tide_gauge_file()` no longer returns the ID, which is of limited utility
 
-- `get_tide_gauge_file()` gains a new argument, `use_cache`, to prevent unneeded downloads
+
+
+## Changelog from version 0.2.21 to version 0.2.22
+
+### Changed
 
 - improve several functions related to section data, to handle wider formats
   and to allow for insertion of TEOS10 variables.
 
 ### Added
+
+- `get_tide_gauge_file()` no longer returns the ID, which is of limited utility
+
+- `get_tide_gauge_file()` gains a new argument, `use_cache`, to prevent unneeded downloads
 
 - `read_rsk()` to read RBR "Ruskin" files.
 
