@@ -1,286 +1,415 @@
 """
-    Split Argo "id_cycle" into components id and cycle
+    atm
+
+A Dict that explains Argo test meanings.  For context, see
+https://vocab.nerc.ac.uk/collection/R11/current/ (last consulted 2026-05-04.)
+"""
+const atm = Dict(
+    1 => "Platform Identification test (ID=2)",
+    2 => "Impossible Date test (ID=4)",
+    3 => "Impossible Location test (ID=8)",
+    4 => "Position on Land test (ID=16)",
+    5 => "Impossible Speed test (ID=32)",
+    6 => "Global Range test (ID=64)",
+    7 => "Regional Global Parameter test (ID=128)",
+    8 => "Pressure Increasing test (ID=256)",
+    9 => "Spike test (ID=512)",
+    10 => "Top and Bottom spike test (ID=1024) DEPRECATED",
+    11 => "Gradient test (ID=2048) DEPRECATED",
+    12 => "Digit Rollover test (ID=4096)",
+    13 => "Stuck Value test (ID=8192)",
+    14 => "Density Inversion test (ID=16384)",
+    15 => "Supplemental sensor exclusion list test (ID=32768)",
+    16 => "Gross Salinity or Temperature Sensor Drift test (ID=65536)",
+    17 => "Visual QC test (ID=131072)",
+    18 => "Frozen profile test (ID=262144) ERRONEOUSLY PRINTED 261144 IN ARGO MANUALS",
+    19 => "Deepest pressure test (ID=524288)",
+    20 => "Questionable Argos position test (ID=1048576)",
+    21 => "Near-surface unpumped CTD salinity test (ID=2097152)",
+    22 => "Near-surface mixed air/water test (ID=4194304)",
+    23 => "Interim rtqc flag scheme for data deeper than 2000 dbar (ID=8388608)",
+    24 => "Interim rtqc flag scheme for data from experimental sensors (ID=16777216)",
+    25 => "MEDD test (ID=33554432)",
+    26 => "TEMP_CNDC test applied to RBRargo32K (ID=67108864)")
+
+"""
+    argo_test_meaning(i)
+
+Return label for Argo data test (if `i` is from 2 to 27) or list of possible labels (if `i<2).
+
+The meanings are from https://vocab.nerc.ac.uk/collection/R11/current/, consulted 2026-05-04.
+"""
+function argo_test_meaning(i::Integer)
+    if i < 1
+        keys = sort(collect(keys(atm)))
+        return [atm[key] for key in keys]
+    elseif haskey(atm, i)
+        return atm[i]
+    else
+        error("Test index $i not found")
+    end
+end
+
+"""
+    character_vector_to_string(x::AbstractVector)::String
+
+Convert vector of characters into a string, removing blanks. This
+is not exported, since it is only used for Argo NetCDF data (to address
+issues with how some items are formated in such files).
+"""
+function character_vector_to_string(x::AbstractVector)::String
+    # Fast, non-mutating: join the non-missing pieces once, then strip spaces.
+    # Works for Char, SubString, or small Strings in the NetCDF character arrays.
+    s = isempty(x) ? "" : join(skipmissing(x))
+    if isempty(s)
+        return ""
+    end
+    s = replace(s, " " => "")   # replace spaces once on the full string
+    return strip(s)
+end
+
+"""
+    summarize_argo_data_tests(filename::String)
+
+Summarize tests performed on an Argo dataset. This is used by `summarize()` for
+[`Argo`](@ref) objects, and it may also be called directly.  The test names are
+taken from https://vocab.nerc.ac.uk/collection/R11/current/ (accessed on
+2026-05-04). Two things should be noted about the tests.
+
+1. Some of the test descriptions have varied across versions of Argo
+   documentation. For example, test 15, with ID 32768, was called "Grey List
+   test" in Carval et al. (2019 page 84, reference table 11), but it was called
+   "Supplemental sensor exclusion list test" in Wong et al. (2025 page 109,
+   reference table 11).
+2. The two sources just listed describe test 18 as having ID 261144, although
+   it ought to be 262144, since the scheme otherwise uses powers of 2.
+
+# References
+
+1. Carval, Thierry, Bob Keeley, Yasushi Takatsuki, et al. _Argo User’s Manual
+   V3.3_. Ifremer, 2019.
+   [https://doi.org/10.13155/29825](https://doi.org/10.13155/29825).
+
+2. Wong, Annie, Robert Keeley, Thierry Carval, and Argo Data Management Team.
+   _Argo Quality Control Manual for CTD and Trajectory Data. Version 3.9.
+   Ifremer, 2025. [https://doi.org/10.13155/33951](https://doi.org/10.13155/33951).
+
+"""
+function summarize_argo_data_tests(filename::String)
+    NCDataset(filename, "r") do d
+        ha = d["HISTORY_ACTION"] # 16 x nprofiles x ntests
+        hq = d["HISTORY_QCTEST"] # 16 x nprofiles x ntests
+        dim = size(ha)
+        for j in 1:dim[2]
+            println("  Profile $j")
+            for k in 1:dim[3]
+                test = character_vector_to_string(ha[:, j, k])
+                result = character_vector_to_string(hq[:, j, k])
+                if test == "QCP\$"
+                    result_bits = collect(string(parse(Int, result, base=16), base=2))
+                    println("    Tests performed (based on HISTORY_ACTION value 0x$result, interpreted as $(join(result_bits))):")
+                    i = 1
+                    for bit in result_bits[(end-1):-1:1]
+                        if bit == '1'
+                            println("      test $i: $(argo_test_meaning(i))")
+                        end
+                        i = i + 1
+                    end
+                elseif test == "QCF\$"
+                    result_bits = collect(string(parse(Int, result, base=16), base=2))
+                    println("    Tests failed (based on HISTORY_QCTEST value 0x$result, interpreted as $(join(result_bits))):")
+                    i = 1
+                    some_failed = false
+                    for bit in result_bits[(end-1):-1:1]
+                        if bit == '1'
+                            println("      test $(i): $(argo_test_meaning(i))")
+                            some_failed = true
+                        end
+                        i = i + 1
+                    end
+                    if !some_failed
+                        println("      no tests failed")
+                    end
+                end
+            end
+        end
+    end
+end
+export summarize_argo_data_tests
+
+
+
+"""
+    argo_id_cycle(idcycle::String="")
+
+Split Argo "id_cycle" into components `id` and `cycle`.
 
 # Examples
 ```jldoctest
-julia> using OceanAnalysis
+using OceanAnalysis
+argo_id_cycle("4902911_095")
 
-julia> argo_id_cycle("4902911_095")
+# output
 2-element Vector{SubString{String}}:
  "4902911"
  "095"
 ```
 """
 function argo_id_cycle(idcycle::String="")
-    if 0 == length(idcycle) || !occursin(r"_", idcycle)
-        error("'idcycle', a string containing an underline character, must be supplied")
-    else
-        split(idcycle, "_")
-    end
+    !isempty(idcycle) || throw(ArgumentError("'idcycle' must be a non-empty string"))
+    occursin(r"_", idcycle) || throw(ArgumentError("'idcycle' must contain an underline character"))
+    split(idcycle, "_")
 end
+export argo_id_cycle
+
 
 
 """
-    read_argo(filename, column=1; add_teos=true, require_valid=true, debug=0)
+    read_argo(filename::String; profile::Integer=1, debug::Integer=0)::Argo
 
-Read an Argo file and return a Ctd object that holds salinity, temperature,
-pressure (and derived columns) but no other columns from the file.  As of
-2025-08-23, this code is still in rapid development; please report problems as
-issues on <www.github.com/dankelley/OceanAnalysis.jl/issues>.
+Read a profile within an Argo file. For convenience, such files may be
+downloaded with [`get_argo`](@ref).
 
-The value of `add_teos` is passed to [`as_ctd`](@ref), where it indicates
-whether to add TEOS-10 variables such as `SA`, `CT`, `sigma0` and `spiciness0`
-to the `data` portion of the return value.
+# Arguments
 
-If `require_valid` is true (the default) then an error is reported if the file
-lacks one of three required data columns, or either longitude or latitude.  An
-error is also reported if any of these items consists entirely of missing
-values. This is because such files are unlikely to be of much use. In some
-cases, setting `require_valid` to false may permit the file to be read, but
-this has not been tested, since the results in such cases are not likely to be
-of practical use.
+- `filename` a String holding the name of a NetCDF file that holds Argo data.
 
-Set `debug` to a positive integer to cause `read_argo()` to print messages
-during processing. This can be handy if problems arise.
+# Keywords
+
+- `profile` an integer, indicating which profile to read from the file.
+
+$DEBUG_TEMPLATE
 
 # Return value
 
-The `read_argo()` function returns a [`Ctd`](@ref) object that has two
-components, a Dict named `.metadata` and DataFrame named `.data`. The
-`.metadata` entries are named `"cycle"`, `"data_mode"`, `"date_creation"`,
-`"filename"`, `"latitude"`, `"longitude"`, `"platform"`, and `"time"`. The
-`.data` columns are named `"pressure"`, `"salinity"` and `"temperature"`,
-as copied from fields in the NetCDF file named `"PRES"`, `"PSAL"`
-and `"TEMP"`; no other NetCDF fields are copied in this version
-of `read_argo()`.
+The `read_argo()` function returns an [`Argo`](@ref) object that has two
+components: (1) a Dict named `.metadata` that has entries named `"cycle"`,
+`"data_mode"`, `"date_creation"`, `"filename"`, `"latitude"`, `"longitude"`,
+`"platform"`, and `"time"`, perhaps along with other entries. (2) A DataFrame
+named `data` that has elements stored in the data file.
 
 # Examples
-```jldoctest
-julia> using OceanAnalysis, Plots
-
-julia> pkgdir = dirname(dirname(pathof(OceanAnalysis)));
-
-julia> f = joinpath(pkgdir, "data", "D4902911_095.nc");
-
-julia> d = read_argo(f, 1);
-
-julia> d.metadata["time"]
-2019-10-14T23:43:44.003
-
-julia> d.metadata["latitude"]
-40.45216
-
-julia> d.metadata["longitude"]
--66.38298
-
-julia> names(d.data)
-7-element Vector{String}:
- "salinity"
- "temperature"
- "pressure"
- "SA"
- "CT"
- "sigma0"
- "spiciness0"
+```julia
+using OceanAnalysis
+f = joinpath(pkgdir(OceanAnalysis), "data", "D4902911_095.nc");
+d = read_argo(f);
+d.metadata["time"] # 2019-10-14T23:43:44.003
+d.metadata["latitude"] # 40.45216
+d.metadata["longitude"] # -66.38298
+size(d.data) # (1014, 15)
 ```
 """
-function read_argo(filename, column=1; add_teos=true, require_valid=true, debug::Int64=0)
-    oad(debug, "read_argo(<filename>, column=$column, require_valid=$require_valid, debug=$debug) START")
-    local rval = nothing
+function read_argo(filename::String; profile::Integer=1, debug::Integer=0)::Argo
+    oad(debug, "read_argo(<filename>; profile=$profile, debug=$debug) START")
+    profile > 0 || error("'profile' must be a positive integer")
+    metadata = Dict()
+    data = DataFrame()
+    oad(debug, "  filename: $filename")
     NCDataset(filename, "r") do d
-        oad(debug, "    about to read salinity, temperature and pressure data.")
-        salinity = get_nc_value(d, "PSAL", require_valid)
-        oad(debug, "    read ", length(salinity), " salinity values, starting with ",
-            first(salinity, 2))
-        column_length = length(salinity)
-        temperature = get_nc_value(d, "TEMP", require_valid)
-        if length(temperature) != column_length
-            error("salinity and temperature have different lengths (",
-                column_length, " and ", length(temperature), ")")
+        metadata = Dict()
+        # Find names of the data columns (see https://github.com/dankelley/OceanAnalysis.jl/issues/60)
+        data_names_original = [v for v in keys(d) if "N_LEVELS" in dimnames(d[v])]
+        data_names_dict = rename_data(data_names_original)
+        data_names = values(data_names_dict)
+        # Insist that salinity, temperature and pressure are found.
+        3 == sum(in.(data_names, (Set(["salinity", "temperature", "pressure"]),))) ||
+            error("Cannot find salinity, temperature or pressure in $(filename)")
+        name_changes = Dict(data_names .=> data_names_original) # FIXME: old way
+        for key in keys(name_changes) # revised 2026-08-14 (DRY, maybe speed)
+            orig = name_changes[key]
+            col = d[orig][:, profile]
+            if endswith(key, "qc")
+                data[!, key] = col
+            else
+                data[!, key] = Float64.(coalesce.(col, NaN))
+            end
         end
-        oad(debug, "    read ", length(temperature), " temperature values, starting with ",
-            first(temperature, 2))
-        pressure = get_nc_value(d, "PRES", require_valid)
-        if length(pressure) != column_length
-            error("salinity and pressure have different lengths (",
-                column_length, " and ", length(pressure), ")")
-        end
-        oad(debug, "    read ", length(pressure), " pressure values, starting with ",
-            first(pressure, 2))
-        longitude = get_nc_value(d, "LONGITUDE", require_valid)
-        if ismissing(longitude)
-            println("read_argo() found missing longitude")
-        end
-        oad(debug, "    read longitude: $longitude")
-        latitude = get_nc_value(d, "LATITUDE", require_valid)
-        if ismissing(latitude)
-            println("read_argo() found missing latitude")
-        end
-        oad(debug, "    read latitude: $latitude")
-        # Non-numeric items cannot be retrieved with get_nc_value(), so we get
-        # them directly.
-        time = d["JULD"][1] # NCDatasets converts this to a Date.DateTime for us!
-        oad(debug, "    read time: $time")
-        rval = as_ctd(salinity, temperature, pressure, longitude, latitude,
-            time=time, add_teos=add_teos, debug=debug > 0 ? debug + 1 : 0)
-        oad(debug, "    extending ctd object .metadata by adding argo-specific items")
+        oad(debug, "  finished reading data, a DataFrame of size $(size(data))")
+        nrow(data) > 0 || error("no data found for profile $profile in file $filename")
+        k = keys(d)
+        metadata["name_changes"] = name_changes
+        metadata["longitude"] = get_nc_value(d, "LONGITUDE")
+        metadata["latitude"] = get_nc_value(d, "LATITUDE")
         # Do some things directly, because get_nc_value() is designed for numeric items
-        if haskey(d, "DATE_CREATION")
-            rval.metadata["date_creation"] = DateTime(join(d["DATE_CREATION"]), dateformat"yyyymmddHHMMSS")
-        else
-            rval.metadata["date_creation"] = missing
-        end
-        # Some files don't have a DATA_MODE entry, so we set it to blank in that case
-        #print(sort(keys(d)))
-        if haskey(d, "DATA_MODE")
-            #print("ok? ", d["DATA_MODE"][1])
-            rval.metadata["data_mode"] = d["DATA_MODE"][1]
-        else
-            rval.metadata["data_mode"] = "?"
-        end
-        rval.metadata["filename"] = filename
+        metadata["time"] = d["JULD"][1] # NCDatasets converts this to a Date.DateTime for us!
+        metadata["data_centre"] = "DATA_CENTRE" in k ?
+                                  character_vector_to_string(d["DATA_CENTRE"][:, 1]) : missing
+        metadata["profiler_type"] = "WMO_INST_TYPE" in k ?
+                                    character_vector_to_string(d["WMO_INST_TYPE"][:, 1]) : missing
+        metadata["date_creation"] = "DATE_CREATION" in k ?
+                                    DateTime(join(d["DATE_CREATION"]), dateformat"yyyymmddHHMMSS") : missing
+        metadata["data_mode"] = "DATA_MODE" in k ? d["DATA_MODE"][1] : missing
+        metadata["filename"] = filename
         # Remove trailing blanks in platform ID code, to avoid user problems with e.g. aggregating cycles
-        rval.metadata["platform"] = replace(join(d["PLATFORM_NUMBER"][:, 1]), "missing" => "")
-        # I think one cycle can hold may profiles, so we only examine the first CYCLE_NUMBER value
-        rval.metadata["cycle"] = d["CYCLE_NUMBER"][1]
+        metadata["platform"] = replace(join(d["PLATFORM_NUMBER"][:, 1]), "missing" => "")
+        # I think one cycle can hold many profiles, so we only examine the first CYCLE_NUMBER value
+        metadata["cycle"] = d["CYCLE_NUMBER"][1]
+        oad(debug, "  finished reading metadata, a Dict holding $(length(metadata)) items")
     end
     oad(debug, "END read_argo()")
-    return rval
+    return Argo(metadata, data)
 end # read_argo()
+export read_argo
 
-# """
-#     Transform an item from a NetCDF file into a more useable object
-# 
-#     This converts the item into either a `Float64` object or `Vector{Float64}` object,
-#     depending on its length.  Also, values equal to the NetCDF "bad" flag for easier 
-#     Values exceeding 1e14 that `ismissing()` finds to be flags
-# """
-# function get_nc_value(item)
-#     bad = ismissing.(item)
-#     if any(bad)
-#         item[ismissing.(item)] .= NaN
-#     end
-#     if length(item) > 1
-#         rval = convert(Vector{Float64}, item)
-#     else
-#         rval = convert(Float64, item)
-#     end
-#     return rval |> fix_gsw_bad_code!
-# end
-
-function get_nc_value(d, name, require_valid=true)
-    if !(name in keys(d))
-        error("this file contains no ", name, " data")
-    end
-    #println("DAN in get_nc_value() with name='$name'")
-    local item = d[name]
-    ndim = ndims(item)
-    if ndim == 1
-        item = item[1]
-    elseif ndim == 2
-        item = item[:, 1]
-    else
-        error("ndim of \"$name\" must be 1 or 2, but it is $ndim")
-    end
-    bad = ismissing.(item)
-    if require_valid && all(bad)
-        error("the ", name, " field contains no non-missing values")
-    end
-    if any(bad)
-        if all(ismissing.(item))
-            return item
-        end
-        item[ismissing.(item)] .= NaN
-    end
-    if length(item) > 1
-        rval = convert(Vector{Float64}, item)
-    else
-        rval = convert(Float64, item)
-    end
-    return rval
-end
 
 """
-    download_argo_index(destdir=".", age=1.0; server="https://data-argo.ifremer.fr", debug=0)
+    get_argo_index(destdir::String="."; age::Real=1.0,
+        server::String="https://data-argo.ifremer.fr", debug::Integer=0)
 
-Download an Argo index file, if an existing copy is less than `age` days old.
+Download an Argo index file, unless an existing local copy is newly downloaded.
+
+The file is obtained from `server` and stored in `destdir`, but only if an
+existing version of the file in `destdir` is under `age` days old. The default
+is to cache index files for one day.
+
+The default `destdir` is the local directory, but it is common to set this
+value to some central location so the file can be used by Julia sessions
+running in multiple directories. (The author sets `destdir="~/data/argo"`, for
+example.)
+
+# Return value
+
+`read_argo_index` returns the full name of the downloaded (or cached)
+file.
 
 Use [`read_argo_index`](@ref) to interpret the downloaded file.
 """
-function download_argo_index(destdir=".", age=1.0; server="https://data-argo.ifremer.fr", debug=0)
-    oad(debug, "download_argo_index START")
+function get_argo_index(destdir::String="."; age::Real=1.0, server::String="https://data-argo.ifremer.fr", debug::Integer=0)
+    oad(debug, "get_argo_index() START")
     file = "ar_index_global_prof.txt.gz"
-    local_file = expanduser(joinpath(destdir, file))
-    if isfile(local_file)
-        local_file_age = convert(Dates.Millisecond, now(UTC) - Dates.unix2datetime(mtime(local_file))) / Millisecond(1000) / 86400.0
-    else
-        local_file_age = 1e8 # so old that it will be forced to download
-    end
-    remote_file = joinpath(server, file)
-    oad(debug, "    remote_file: ", remote_file)
-    oad(debug, "    local_file: ", local_file)
-    oad(debug, "    age: ", age)
-    oad(debug, "    local_file_age: ", local_file_age)
-    if local_file_age > age
-        oad(debug, "    about to download and save in ", local_file)
-        Downloads.download(remote_file, local_file)
-    end
-    oad(debug, "END download_argo_index")
+    local_file = joinpath(destdir, file)
+    oad(debug, "  local_file: \"$local_file\"")
+    remote_file = server * "/" * file
+    oad(debug, "  remote_file: \"$remote_file\"")
+    oad(debug, "  age: \"$age\"")
+    rval = get_file(remote_file; destdir, age, debug=increment_debug(debug))
+    oad(debug, "END get_argo_index()")
+    rval
 end
+export get_argo_index
 
 
 """
-    read_argo_index(file::String, trim=true; header=9, debug=0)
+    get_argo(filename::String=""; destdir::String=".", age::Real=30.0,
+        server::String="https://data-argo.ifremer.fr", debug::Integer=0)
 
-Read a file downloaded by [`download_argo_index`](@ref).
+Download an Argo profile file, if an existing copy is less than `age` days old.
+
+# Arguments
+
+- `file`: path to the file on a server, of the form
+  `agency/#/profiles/-#_##.nc`, where `#` is the ID number of the float, `-`
+  tells the status of the file (`R` for realtime files, `D` for delayed-mode
+  files, etc.) and `##` is an identifier for the cast (usually but not always an
+  integer value). This system matches the `file` information stored on argo
+  servers, as downloaded by [`get_argo_index`](@ref) and read by
+  [`read_argo_index`](@ref).
+
+# Keywords
+
+- `destdir`: name of the directory into which to save the file.
+
+- `age`: file-caching time in days.  If the requested file does not exist
+  locally then `age` is ignored and the file is downloaded.  It will also be
+  downloaded if there is an existing file but it was last downloaded more than
+  `age` days ago.
+
+- `server`: base URL for the server (it is very unlikely that users will set this
+
+$DEBUG_TEMPLATE
+
+# Return value
+
+- `get_argo` returns the full path name of the local file after downloading, or
+  as cached recently.
+
+# Example
+
+```julia
+# Get most last-named file in the Argo index and plot a temperature profile
+using OceanAnalysis
+index_file = get_argo_index()
+index = read_argo_index(index_file)
+argo_file = get_argo(index.file[end])
+argo = read_argo(argo_file)
+ctd = as_ctd(argo)
+plot_profile(ctd, which="CT")
+```
+"""
+function get_argo(filename::String=""; destdir::String=".", age::Real=30.0, server::String="https://data-argo.ifremer.fr", debug::Integer=0)
+    oad(debug, "get_argo() START")
+    file_original = filename
+    oad(debug, "    filename: ", filename, " (original)")
+    filename = replace(filename, r".*/" => "")
+    oad(debug, "    filename: ", filename, " (after prefixing with destdir)")
+    url = joinpath(server, "dac", file_original)
+    oad(debug, "    url: ", url)
+    rval = get_file(url; destdir=destdir, age=age, debug=increment_debug(debug))
+    oad(debug, "END get_argo()")
+    rval
+end
+export get_argo
+
+
+"""
+    read_argo_index(filename::String; trim::Bool=true, header::Integer=9, debug::Integer=0)
+
+Read an Argo file, as downloaded by [`get_argo_index`](@ref).
 
 This relies on there being exactly `header` lines of header, the last of which
 names the columns.  The default value of 9 works with index files downloaded
-from the ifremer.fr server, as of 2025-09-08.
+from the ifremer.fr server, as checked on dates: 2025-09-08, 2026-08-14.
 
-The `date` column is converted to a DateTime column named `time`.  If `trim` is
-true, then the `date` column is then removed, along with the the columns named
-`institution`, `date_update`, `ocean`, and `profiler_type`.
+First, the `date` column is converted to a DateTime column named `time`.  If
+`trim` is true, then the original `date` column is removed, along with the the
+columns named `institution`, `date_update`, `ocean`, and `profiler_type`.
+
+# Return value
+
+`read_argo_index` returns a DataFrame with column names `"file"`, `"latitude"`,
+`"longitude"`, and `"time"`. Note that the `"file"` column holds information on
+the location on remote servers, as is required for use as the `file` argument
+of [`get_argo`](@ref).
+
 """
-function read_argo_index(file::String, trim=true; header=9, debug=0)
-    file = expanduser(file)
-    oad(debug, "read_argo_index START")
+function read_argo_index(filename::String; trim::Bool=true, header::Integer=9, debug::Integer=0)::DataFrame
+    file = expanduser(filename)
+    oad(debug, "read_argo_index() START")
     if !isfile(file)
-        error("No file: ", file)
+        error("There is no file named \"$file\"")
     end
-    oad(debug, "    file: ", file)
-    df = CSV.read(file, DataFrame, header=header)
+    oad(debug, "    filename: ", filename)
+    # I tried specifying the type/format for :time, but that slowed the operation from 5.2s to 5.4s.
+    df = nothing
+    try
+        df = CSV.read(filename, DataFrame, header=header)
+    catch e
+        error("Failed to read Argo index file '$filename': $(string(e))")
+    end
     norig = nrow(df)
     dropmissing!(df)
     nnew = nrow(df)
     oad(debug, "    dropped ", norig - nnew, " rows (", round(100 * (norig - nnew) / norig, digits=3), "% of total) because of missing data")
-    df.file = replace.(df.file, r".*/" => "")
     # create 'time', then remove 'date'
-    #println("DAN 1 ", first(df, 2))
     ok_to_trim_date = true
     try
         df.time = DateTime.(string.(df.date), dateformat"yyyymmddHHMMSS")
-    catch e
+    catch
         println("ERROR computing df.time from df.date, so leaving the latter for user to deal with")
         ok_to_trim_date = false
     end
-    #println("DAN 2 ", first(df, 2))
     if trim
         if ok_to_trim_date
             oad(debug, "    trimming 'date' column (use 'time' instead)")
             select!(df, Not(:date))
         end
-        # remove the some things that don't seem useful institution, which doesn't seem too useful
-        oad(debug, "    trimming 'institution' column")
-        select!(df, Not(:institution))
-        oad(debug, "    trimming 'date_update' column")
-        select!(df, Not(:date_update))
-        oad(debug, "    trimming 'ocean' column")
-        select!(df, Not(:ocean))
-        oad(debug, "    trimming 'profiler_type' column")
-        select!(df, Not(:profiler_type))
+        # Remove the some things that may not be needed in all applications.
+        #columns_to_drop = [:institution, :date_update, :ocean, :profiler_type]
+        columns_to_drop = [:ocean]
+        select!(df, Not(columns_to_drop))
     end
-    oad(debug, "END read_argo_index")
+    oad(debug, "END read_argo_index()")
     return df
 end
+export read_argo_index
 

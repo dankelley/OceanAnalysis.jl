@@ -2,12 +2,19 @@
     CT(SA, temperature, pressure)
     CT(ctd)
 
-Compute Conservative Temperature (CT), using `gsw_ct_from_t()` in the `GibbsSeaWater`
-package.
+Compute Conservative Temperature (CT), using `gsw_ct_from_t()` in the
+`GibbsSeaWater` package. Note that return values exceeding
+$(GSW_INVALID_THRESHOLD) are set to NaN, in accordance with the missing-value
+convention used by `GibbSeaWater`.
 
-The first form takes single values and returns a single value. The second form
-extracts values from a [`Ctd`](@ref) object and then calls the first form as
-`CT.()` so that it returns a vector of CT values.
+
+- Scalar form: takes single values and returns a single value.
+- Vector use: the broadcasting convention, i.e. calling as `CT.()` may be used
+  if `SA`, `temperature`, and `pressure` are vectors.
+- Ctd form: extracts values from the [`Ctd`](@ref) object and then uses
+  the vector form.
+
+Units: temperature in °C, pressure in dbar, SA in g/kg.
 
 # Examples
 ```jldoctest
@@ -17,17 +24,23 @@ julia> CT(35.0, 10.0, 100.0)
 9.981322531922249
 ```
 """
+function CT(SA::Real, temperature::Real, pressure::Real)
+    rval = gsw_ct_from_t(SA, temperature, pressure)
+    if rval >= GSW_INVALID_THRESHOLD
+        rval = NaN
+    end
+    rval
+end
+export CT
+
 function CT(ctd::Ctd)
-    if "CT" in names(ctd.data)
+    if (:CT in propertynames(ctd.data)) || ("CT" in names(ctd.data))
         return copy(ctd.data.CT)
     else
         return CT.(SA(ctd), ctd.data.temperature, ctd.data.pressure)
     end
 end
-
-function CT(SA::Float64, temperature::Float64, pressure::Float64)
-    gsw_ct_from_t(SA, temperature, pressure)
-end
+export CT
 
 
 """
@@ -35,11 +48,19 @@ end
     SA(ctd)
 
 Compute Absolute Salinity (SA), using `gsw_sa_from_sp()` in the `GibbsSeaWater`
-package.
+package. Note that return values exceeding $(GSW_INVALID_THRESHOLD) are set to
+NaN, in accordance with the missing-value convention used by `GibbSeaWater`.
 
-The first form takes single values and returns a single value. The second form
-extracts values from a [`Ctd`](@ref) object and then calls the first form as
-`SA.()` so that it returns a vector of SA values.
+- Scalar form: takes single values and returns a single value.
+- Vector use: the broadcasting convention, i.e. calling as `SA.()` may be used
+  if `salinity`, `pressure`, `longitude` and `latitude` are vectors.
+- Ctd form: extracts values from the [`Ctd`](@ref) object and then uses
+  the vector form. (If `ctd.metadata` does not hold `longitude` and
+  `latitude`, then they default to $(DEFAULT_LONGITUDE)°E and
+  $(DEFAULT_LATITUDE)°N, respectively.)
+
+Units: SA in g/kg, salinity in practical salinity units, pressure in dbar,
+longitude in °E and latitude in °N.
 
 # Examples
 ```jldoctest
@@ -49,105 +70,60 @@ julia> SA(35.0, 100.0, -30.0, 30.0)
 35.165308620244
 ```
 """
+function SA(salinity::Real, pressure::Real, longitude::Real=DEFAULT_LONGITUDE, latitude::Real=DEFAULT_LATITUDE)
+    #-90.0 <= latitude <= 90.0 || throw(ArgumentError("latitude ($latitude) must be in range from -90 to 90"))
+    rval = gsw_sa_from_sp(salinity, pressure, longitude, latitude)
+    if rval >= GSW_INVALID_THRESHOLD
+        rval = NaN
+    end
+    rval
+end
+export SA
+
 function SA(ctd::Ctd)
-    if "SA" in names(ctd.data)
+    if (:SA in propertynames(ctd.data)) || ("SA" in names(ctd.data))
         return copy(ctd.data.SA)
     else
+        # Ctd objects ought to have salinity and pressure, unless the user has
+        # removed them (for some reason that escapes me).
         salinity = ctd.data.salinity
         pressure = ctd.data.pressure
-        n = length(salinity)
-        longitude = repeat([ctd.metadata["longitude"]], n)
-        latitude = repeat([ctd.metadata["latitude"]], n)
+        n = length(pressure)
+        n == length(salinity) || error("lengths of salinity and pressure do not match")
+        # If metadata stores longitude and latitude as vectors that
+        # match e.g. pressure, then use that; otherwise, repeat
+        # the first values to construct vectors of length
+        # matching pressure.
+        lon = get(ctd.metadata, "longitude", DEFAULT_LONGITUDE)
+        lat = get(ctd.metadata, "latitude", DEFAULT_LATITUDE)
+        longitude = length(lon) == n ? lon : fill(lon[1], n)
+        latitude = length(lat) == n ? lat : fill(lat[1], n)
         return SA.(salinity, pressure, longitude, latitude)
     end
 end
-
-function SA(salinity::Float64, pressure::Float64,
-    longitude::Float64, latitude::Float64)
-    #println("SA(): salinity $salinity, pressure $pressure, lon $longitude, lat $latitude")
-    rval = gsw_sa_from_sp(salinity, pressure, longitude, latitude)
-    if rval > 1e15
-        rval = NaN
-    end
-    #println("  rval $rval")
-    rval
-end
-
-"""
-    N2(ctd::Ctd, s::Float64=0.15; debug::Int64=0)
-
-Compute the square of the buoyancy frequency, N², for a [`Ctd`](@ref) object.
-The value is inferred from a smoothing cubic spline that models the dependence
-of sigma0 on pressure.
-
-In the present version, the spline is fitted with the `Dierckx::Spline1D()`
-function (Reference 1), which is provided with equal weights, `w`, for all
-points, with `k=3` to set the polynomial order to cubic, and with
-`bc="nearest"` to control what happens near boundaries. The user has no control
-over these things, although this might change in a future version of `N2()`.
-
-The user's control rests in `s`, a smoothing parameter that is passed to
-`Dierckx:Spline1D()`. If not specified by the user, this defaults to a value
-that yields N² curves that are similar to those computed with a default call to
-`swN2()` in the `oce` R package.  Users may elect to use larger `s` values for
-smoother curves, or smaller ones to get more detail.  It would be a mistake not
-to pair experiments with `s` values with plots. As a start, it might be useful
-to examine Reference 2, which compares the R and Julia results.
-
-# References
-
-1. https://github.com/JuliaMath/Dierckx.jl
-2. https://github.com/dankelley/OceanAnalysis.jl/issues/13
-
-# Examples
-
-```julia
-# Demonstrate N2()
-using OceanAnalysis, Plots
-pkgdir = dirname(dirname(pathof(OceanAnalysis)))
-filename = joinpath(pkgdir, "data", "ctd.cnv")
-ctd = read_ctd_cnv(filename);
-# Basic plot (left), profile-plot in oceanographic convention (right)
-p1=plot(N2(ctd), z_from_pressure.(ctd.data.pressure))
-p2=plot_profile(ctd, "N2")
-plot(p1, p2)
-```
-"""
-function N2(ctd::Ctd, s::Float64=0.15; debug::Int64=0)
-    oad(debug, "N2([Ctd object]) START")
-    pressure = ctd.data.pressure
-    SA_ = SA(ctd)
-    CT_ = gsw_ct_from_t.(SA_, ctd.data.temperature, ctd.data.pressure)
-    sigma0 = gsw_sigma0.(SA_, CT_)
-    i = sortperm(pressure)
-    ok = diff(pressure[i]) .> 0.0
-    ok = [ok[1]; ok]
-    oad(debug, "    ok length: $(length(ok))")
-    j = i[ok]
-    local spline = Spline1D(pressure[j], sigma0[j], w=ones(sum(ok)), k=3, bc="nearest", s=s)
-    sigma0p = evaluate(spline, pressure)
-    rho0 = 1000.0 + mean(sigma0p)
-    g = 9.8
-    deriv = derivative(spline, pressure)
-    N2 = (g / rho0) * deriv
-    oad(debug, "    N2 length: ", length(N2))
-    oad(debug, "END N2()")
-    return N2
-end
-
+export SA
 
 
 """
-    Compute Practical Salinity from conductivity (mS/cm), temperature (degC) and pressure (dbar).
+    salinity_from_conductivity(conductivity::Real, temperature::Real, pressure::Real)
+
+Compute Practical Salinity from electrical conductivity, temperature and
+pressure.
+
+Units: conductivity in mS/cm, temperature in °C and pressure in dbar.
 """
-#gsw::gsw_SP_from_C(C0 * conductivity, temperature, pressure)
-function salinity_from_conductivity(conductivity::Float64, temperature::Float64, pressure::Float64)
+function salinity_from_conductivity(conductivity::Real, temperature::Real, pressure::Real)
     gsw_sp_from_c(conductivity, temperature, pressure)
 end
 
+export salinity_from_conductivity
 
 """
-    Compute sea pressure (dbar) from depth (m) and latitude (deg).
+    pressure_from_depth(depth::Real, latitude::Real=$(DEFAULT_LATITUDE))
+
+Compute sea pressure from depth and latitude.
+
+Units: pressure in dbar, depth in m and latitude in °N.
 
 # Examples
 ```jldoctest
@@ -157,12 +133,19 @@ julia> pressure_from_depth(10.0)
 10.082069761243858
 ```
 """
-function pressure_from_depth(depth::Float64, latitude::Float64=45.0)
+function pressure_from_depth(depth::Real, latitude::Real=DEFAULT_LATITUDE)
+    #-90.0 <= latitude <= 90.0 || throw(ArgumentError("latitude ($latitude) must be in range from -90 to 90"))
     return gsw_p_from_z(-depth, latitude, 0.0, 0.0)
 end
+export pressure_from_depth
+
 
 """
-    Compute sea pressure (dbar) from vertical coordinate (m) and latitude (deg).
+    pressure_from_z(z::Real, latitude::Real=$(DEFAULT_LATITUDE))
+
+Compute sea pressure from vertical coordinate (height above sea level) and latitude.
+
+Units: pressure in dbar, vertical coordinate in m and latitude in °N.
 
 # Examples
 ```jldoctest
@@ -172,12 +155,19 @@ julia> pressure_from_z(-10.0)
 10.082069761243858
 ```
 """
-function pressure_from_z(z::Float64, latitude::Float64=45.0)
+function pressure_from_z(z::Real, latitude::Real=DEFAULT_LATITUDE)
+    #-90.0 <= latitude <= 90.0 || throw(ArgumentError("latitude ($latitude) must be in range from -90 to 90"))
     return gsw_p_from_z(z, latitude, 0.0, 0.0)
 end
+export pressure_from_z
+
 
 """
-    Compute seawater depth (m) from sea pressure (dbar)
+    depth_from_pressure(pressure::Real, latitude::Real=$(DEFAULT_LATITUDE))
+
+Compute seawater depth from sea pressure and latitude.
+
+Units: depth in m below the surface, pressure in dbar and latitude in °N.
 
 See also [`z_from_pressure`](@ref).
 
@@ -189,12 +179,19 @@ julia> depth_from_pressure(100.0)
 99.16434938694897
 ```
 """
-function depth_from_pressure(pressure::Float64, latitude::Float64=45.0)
+function depth_from_pressure(pressure::Real, latitude::Real=DEFAULT_LATITUDE)
+    #-90.0 <= latitude <= 90.0 || throw(ArgumentError("latitude ($latitude) must be in range from -90 to 90"))
     return -gsw_z_from_p(pressure, latitude, 0.0, 0.0)
 end
+export depth_from_pressure
+
 
 """
-    Compute vertical coordinate (m) from sea pressure (dbar)
+    z_from_pressure(pressure::Real, latitude::Real=$(DEFAULT_LATITUDE))
+
+Compute vertical coordinate (height above sea surface) from sea pressure.
+
+Units: coordinate in m above the surface, pressure in dbar and latitude in °N.
 
 See also [`depth_from_pressure`](@ref).
 
@@ -206,8 +203,9 @@ julia> z_from_pressure(100.0)
 -99.16434938694897
 ```
 """
-function z_from_pressure(pressure::Float64, latitude::Float64=45.0)
+function z_from_pressure(pressure::Real, latitude::Real=DEFAULT_LATITUDE)
+    #-90.0 <= latitude <= 90.0 || throw(ArgumentError("latitude ($latitude) must be in range from -90 to 90"))
     return gsw_z_from_p(pressure, latitude, 0.0, 0.0)
 end
-
+export z_from_pressure
 

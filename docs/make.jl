@@ -1,22 +1,48 @@
-#push!(LOAD_PATH, "../src/")
+# Some of the contents of the present file mimic a corresponding make.jl file,
+# https://github.com/ufechner7/FLORIDyn.jl/blob/main/docs/make.jl, the author
+# of which patiently and generously helped me to learn how to build Julia
+# documentation.
+
+# Next from https://raw.githubusercontent.com/JuliaManifolds/Manopt.jl/72ecc6d72bc191de273506af75bef215fc836191/docs/make.jl
+if Base.active_project() != joinpath(@__DIR__, "Project.toml")
+    using Pkg
+    Pkg.activate(@__DIR__)
+    Pkg.develop(PackageSpec(; path=(@__DIR__) * "/../"))
+    Pkg.resolve()
+    Pkg.instantiate()
+end
+
 using Documenter, OceanAnalysis
-makedocs(
+
+DocMeta.setdocmeta!(OceanAnalysis, :DocTestSetup, :(using OceanAnalysis); recursive=true)
+
+makedocs(;
     modules=[OceanAnalysis],
+    authors="Dan Kelley",
     repo=Documenter.Remotes.GitHub("dankelley", "OceanAnalysis.jl"),
     sitename="OceanAnalysis.jl",
-    authors="Dan Kelley",
+    checkdocs=:none,
+    format=Documenter.HTML(;
+        assets=String["assets/custom.css"],
+        canonical="https::dankelley.github.io/OceanAnalysis.jl/dev/",
+        repolink="https://github.com/dankelley/OceanAnalysis.jl",
+        prettyurls=get(ENV, "CI", "false") == "true",
+        size_threshold=250_000,  # default is 200 KiB
+        size_threshold_warn=150_000,
+    ),
     pages=[
         "Home" => "index.md",
-        #"Manual" => "manual.md",
+        "Installation" => "installation.md",
         "Examples" => "examples.md",
-        "API" => "api.md"
-    ]
+        "Data Types" => "data_types.md",
+        "Functions" => "functions.md",
+        "Changelog" => "changelog.md",
+        "Developer Notes" => "developer_notes.md"
+    ],
 )
-deploydocs(
-    repo="github.com/dankelley/OceanAnalysis.jl.git",
+
+deploydocs(;
+    repo="github.com/dankelley/OceanAnalysis.jl",
     devbranch="main",
-    #target="build",
-    #deps=nothing,
-    #make=nothing,
-    #push_preview=true
+    push_preview=true,
 )

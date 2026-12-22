@@ -55,22 +55,16 @@ end
     @test T90_from_T68.([1.0; 2.0]) ≈ [0.9997600575862; 1.9995201151724] atol = 1e-13
 end
 
-@testset "read_ctd_cnv()" begin
-    filename = joinpath(dirname(dirname(pathof(OceanAnalysis))), "data", "ctd.cnv")
-    ctd = read_ctd_cnv(filename)
-    @test ctd.metadata["longitude"] ≈ -63.643883333333335 atol = 1e-13
-    @test ctd.metadata["latitude"] ≈ 44.684266666666666 atol = 1e-13
-    @test 42 == length(ctd.metadata["header"])
+@testset "argo works" begin
+    include("argo.jl")
 end
 
-@testset "read_argo()" begin
-    filename = joinpath(dirname(dirname(pathof(OceanAnalysis))), "data", "D4902911_095.nc")
-    argo = read_argo(filename, add_teos=false)
-    @test argo.metadata["longitude"] ≈ -66.38298 atol = 1e-13
-    @test argo.metadata["latitude"] ≈ 40.45216 atol = 1e-13
-    @test argo.metadata["time"] == Dates.DateTime("2019-10-14T23:43:44.003")
-    @test 1014 == length(argo.data.pressure)
-    @test collect(first(argo.data)) ≈ [34.913; 19.513; 0.48] atol = 0.0001
+@testset "ctd works" begin
+    include("ctd.jl")
+end
+
+@testset "qc works" begin
+    include("qc.jl")
 end
 
 
@@ -91,3 +85,30 @@ end
     p = pretty(1:20, 10)
     @test e == p
 end
+
+@testset "geod_distance() agrees with oce/R" begin
+    d = geod_distance(0.0, 45.0, 40.0, 46.0)
+    @test d ≈ 3095.1741526503 atol = 1e-11
+end
+
+@testset "adp_rdi agrees with oce/R" begin
+    include("adp_rdi.jl")
+end
+
+@testset "interpolate_barnes oce/R" begin
+    include("interpolate_barnes.jl")
+end
+
+@testset "magnetic_field oce/R" begin
+    include("magnetic_field.jl")
+end
+
+@testset "six_num" begin
+    a = [1.0, 2.0, 3.0, 4.0]
+    asn = six_num(a, "a")
+    @test asn == (name="a", min=1.0, mean=2.5, max=4.0, number=4, number_missing=0, number_NaN=0)
+    b = [1.0, NaN, 2.0, missing, 3.0, 4.0]
+    bsn = six_num(b, "b")
+    @test bsn == (name="b", min=1.0, mean=2.5, max=4.0, number=6, number_missing=1, number_NaN=1)
+end
+
