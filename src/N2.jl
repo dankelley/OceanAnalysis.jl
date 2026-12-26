@@ -136,8 +136,9 @@ function N2_spline(ctd::Ctd; s::Union{Float64,Symbol}=:auto, delta::Real=0.025, 
     # https://www.netlib.org/dierckx/curfit.f
     # https://juliahub.com/ui/Packages/General/Dierckx/0.5.0
     oad(debug, "N2_spline() START")
-    oad(debug, "  s: $s")
-    oad(debug, "  bc: $bc")
+    oad(debug, "    • s: $s")
+    oad(debug, "    • delta: $delta")
+    oad(debug, "    • bc: $bc")
     pressure::AbstractVector = ctd.data.pressure
     if isa(s, Symbol)
         sorig = s
