@@ -2,6 +2,17 @@
 
 Release notes:
 
+## Changelog from version 0.2.24 to version 0.2.25
+
+### Changed
+
+-
+
+### Added
+
+-
+
+
 ## Changelog from version 0.2.23 to version 0.2.24
 
 ### Changed
