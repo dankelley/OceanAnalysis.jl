@@ -1,0 +1,85 @@
+# Meeus: Astronomical Algorithms (2nd ed.), chapter 25 -- Solar coordinates
+# Julia port of sun.py (pavolgaj/AstroAlgorithms4Python).
+#
+# Units: angles in degrees, `jd` is the Julian Ephemeris Day (TD).
+
+export sun_longitude, sun_distance, sun_coordinates, mean_obliquity, AU
+
+# Stand-in for constants.AU: astronomical unit in km (IAU 2012).
+const AU = 149597870.7
+
+# Stand-in for nutation_ecliptic.ecliptic(jd): mean obliquity of the ecliptic
+# in degrees (Meeus 22.2). Replace with your own function if you prefer, e.g.
+# one that returns the true obliquity.
+function mean_obliquity(jd)
+    T = (jd - 2451545.0) / 36525.0
+    return evalpoly(T, (84381.448, -46.8150, -0.00059, 0.001813)) / 3600
+end
+
+# Mean anomaly M and equation of the centre C, both in radians.
+function _anomaly_and_center(T)
+    M = deg2rad(evalpoly(T, (357.52911, 35999.05029, -0.0001537)))
+    C = deg2rad((1.914602 - 0.004817 * T - 0.000014 * T^2) * sin(M) +
+                (0.019993 - 0.000101 * T) * sin(2M) +
+                0.000289 * sin(3M))
+    return M, C
+end
+
+"""
+    sun_longitude(jd) -> degrees
+
+True (geometric) ecliptic longitude of the Sun, mean equinox of date.
+Not reduced to 0-360, as in the Python original.
+"""
+function sun_longitude(jd)
+    T = (jd - 2451545.0) / 36525.0
+    L = deg2rad(evalpoly(T, (280.46646, 36000.76983, 0.0003032)))
+    _, C = _anomaly_and_center(T)
+    return rad2deg(L + C)
+end
+
+"""
+    sun_distance(jd; km=true)
+
+Earth-Sun distance in km (or AU with `km=false`).
+"""
+function sun_distance(jd; km=true)
+    T = (jd - 2451545.0) / 36525.0
+    e = 0.016708634 - 0.000042037 * T - 0.0000001267 * T^2
+    M, C = _anomaly_and_center(T)
+    nu = M + C
+    R = 1.000001018 * (1 - e^2) / (1 + e * cos(nu))
+    return km ? R * AU : R
+end
+
+"""
+    sun_coordinates(jd) -> (ra, dec)
+
+Equatorial coordinates of the Sun in degrees. As in the Python original, `ra`
+is in (-180, 180] and is computed from the geometric longitude, without
+nutation or aberration corrections.
+"""
+sun_coordinates(t::DateTime) = sun_coordinates(datetime2julian(t))
+
+function sun_coordinates(jd)
+    lon = deg2rad(sun_longitude(jd))
+    eps = deg2rad(mean_obliquity(jd))
+    ra = rad2deg(atan(cos(eps) * sin(lon), cos(lon)))
+    dec = rad2deg(asin(sin(eps) * sin(lon)))
+    return ra, dec
+end
+
+#<testing> # ---- Example 25.a: 1992 October 13, 0h TD (JDE 2448908.5) -------------------
+#<testing> # (Called 24.a in my book)
+#<testing> if abspath(PROGRAM_FILE) == @__FILE__
+#<testing>     using .MeeusSun
+#<testing>     jd = 2448908.5
+#<testing>     println("true longitude = ", mod(sun_longitude(jd), 360), "   (book: 199.90988)")
+#<testing>     println("true longitude = ", mod(sun_longitude(jd), 360), "   (My book: 199.90987)")
+#<testing>     println("distance (AU)  = ", sun_distance(jd; km=false), "   (book: 0.99766)")
+#<testing>     println("distance (AU)  = ", sun_distance(jd; km=false), "   (My book: 0.99766)")
+#<testing>     println("ra, dec        = ", sun_coordinates(jd), "   (book apparent: 198.38083, -7.78507)")
+#<testing>     println("ra, dec        = ", sun_coordinates(jd), "   (my book apparent: 198.38082, -7.78507)")
+#<testing> end
+#<testing> 
+#<testing> 

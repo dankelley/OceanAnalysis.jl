@@ -1,0 +1,73 @@
+# Helper functions used by sun.jl and moon.jl.
+# In the R source these came from the `oce` package; here they are written
+# from Meeus (1982), "Astronomical Formulas for Calculators".
+
+using Dates
+
+"""
+    julian_day(t::DateTime)
+
+Julian day number for a UTC time.
+"""
+julian_day(t::DateTime) = Dates.datetime2julian(t)
+export julian_day
+
+"""
+    julianCenturyAnomaly(jd)
+
+Julian centuries since 1900 January 0.5 (Meeus 1982, used for T in chapters 7 and 30).
+"""
+julian_century_anomaly(jd) = (jd - 2415020.0) / 36525
+export julian_century_anomaly
+
+"""
+    sidereal_time(t::DateTime)
+
+Greenwich mean sidereal time in hours, 0 to 24 (Meeus 1982, chapter 7).
+"""
+function sidereal_time(t::DateTime)
+    jd = julian_day(t)
+    jd0 = floor(jd - 0.5) + 0.5               # JD at the preceding 0h UT
+    T0 = (jd0 - 2415020.0) / 36525
+    theta0 = 6.6460656 + 2400.051262 * T0 + 0.00002581 * T0^2
+    ut = (jd - jd0) * 24
+    return mod(theta0 + 1.002737908 * ut, 24)
+end
+export sidereal_time
+
+"""
+    eclipticalToEquatorial(lambda, beta, epsilon)
+
+Convert ecliptical longitude `lambda` and latitude `beta` to right ascension
+and declination (Meeus 1982, eqs 8.3 and 8.4).  `epsilon` is the obliquity of
+the ecliptic. All angles in degrees.  Returns `(right_ascension, declination)`.
+"""
+function ecliptical2equatorial(lambda, beta, epsilon)
+    RPD = pi / 180
+    ra = atan(sin(RPD * lambda) * cos(RPD * epsilon) - tan(RPD * beta) * sin(RPD * epsilon),
+        cos(RPD * lambda))
+    dec = asin(sin(RPD * beta) * cos(RPD * epsilon) +
+               cos(RPD * beta) * sin(RPD * epsilon) * sin(RPD * lambda))
+    return (right_ascension=ra / RPD, declination=dec / RPD)
+end
+export ecliptical2equatorial
+
+"""
+    equatorial2local(right_ascension, declination, t, longitude, latitude)
+
+Convert equatorial to local horizontal coordinates (Meeus 1982, eqs 8.5 and
+8.6, with the hour angle H = sidereal time + longitude - right ascension).
+Angles in degrees; `longitude` is east-positive.  Returns `(azimuth, altitude)`,
+with azimuth measured westward from South, as in Meeus.
+"""
+function equatorial2local(right_ascension, declination, t::DateTime, longitude, latitude)
+    RPD = pi / 180
+    H = RPD * (sidereal_time(t) * 15 + longitude - right_ascension)
+    dec = RPD * declination
+    lat = RPD * latitude
+    azimuth = atan(sin(H), cos(H) * sin(lat) - tan(dec) * cos(lat))
+    altitude = asin(sin(lat) * sin(dec) + cos(lat) * cos(dec) * cos(H))
+    return (azimuth=azimuth / RPD, altitude=altitude / RPD)
+end
+export equatorial2local
+

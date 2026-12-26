@@ -10,9 +10,9 @@ Release notes:
 
 ### Added
 
--
-
-
+- astronomical functions, e.g. `sun_coordinates(t)`, `equatorial2local()` and
+  `moon_position()`, plus some support functions. These are not documented well
+  yet.
 
 ## Changelog from version 0.2.22 to version 0.2.23
 
