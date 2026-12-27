@@ -42,8 +42,7 @@ temperature, which may be plotted as follows. In addition to the SST field, the
 ```julia
 using OceanAnalysis
 using GLMakie # or CairoMakie
-using Dates
-date = Dates.Date("2026-10-04") # for example
+date = "2026-10-04" # for example
 file = get_amsr(date)
 sst = read_amsr(file, "SST");
 
