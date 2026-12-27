@@ -53,11 +53,34 @@ function sun_distance(jd; km=true)
 end
 
 """
-    sun_coordinates(jd) -> (ra, dec)
+    sun_coordinates(t::DateTime) = sun_coordinates(datetime2julian(t))
+    sun_coordinates(jd::Numeric) -> (ra, dec)
 
-Equatorial coordinates of the Sun in degrees. As in the Python original, `ra`
-is in (-180, 180] and is computed from the geometric longitude, without
-nutation or aberration corrections.
+Equatorial coordinates of the Sun in degrees. The first
+form takes a DateTime value, while the second takes a Julian
+Day value that is converted to a DateTime using
+[Dates::datetime2julian]. The coordinates can be converted
+to local altitude and azimuth using [equatorial2local],
+as in the example.
+
+# Examples
+
+```jldoctest
+julia> using OceanAnalysis, Dates
+
+julia> # Sunrise in Halifax, Nova Scotia, on the winter Solstice
+       lat, lon = 44.591066, -63.531965
+(44.591066, -63.531965)
+
+julia> t = DateTime("2026-12-21T07:48:00") + Hour(4) - Second(10)
+2026-12-21T11:47:50
+
+julia> ra,dec = sun_coordinates(t)
+(-90.41416791279252, -23.43523756904681)
+
+julia> az,alt = equatorial2local(ra, dec, t, lon, lat)
+(-57.02358689847073, -0.8277310459700519)
+```
 """
 sun_coordinates(t::DateTime) = sun_coordinates(datetime2julian(t))
 
@@ -70,7 +93,7 @@ function sun_coordinates(jd)
 end
 
 #<testing> # ---- Example 25.a: 1992 October 13, 0h TD (JDE 2448908.5) -------------------
-#<testing> # (Called 24.a in my book)
+#<testing> # (Called 24.a in my earlier edition)
 #<testing> if abspath(PROGRAM_FILE) == @__FILE__
 #<testing>     using .MeeusSun
 #<testing>     jd = 2448908.5

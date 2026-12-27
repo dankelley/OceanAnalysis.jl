@@ -57,8 +57,11 @@ export ecliptical2equatorial
 
 Convert equatorial to local horizontal coordinates (Meeus 1982, eqs 8.5 and
 8.6, with the hour angle H = sidereal time + longitude - right ascension).
-Angles in degrees; `longitude` is east-positive.  Returns `(azimuth, altitude)`,
-with azimuth measured westward from South, as in Meeus.
+Angles in degrees; `longitude` is east-positive.  Returns a Tuple
+containing azimuth and altitude. Note that azimuth is measured westward
+from South, as in Meeus.
+
+See the documentation for [sun_coordinates] for a solar example.
 """
 function equatorial2local(right_ascension, declination, t::DateTime, longitude, latitude)
     RPD = pi / 180
@@ -67,7 +70,7 @@ function equatorial2local(right_ascension, declination, t::DateTime, longitude, 
     lat = RPD * latitude
     azimuth = atan(sin(H), cos(H) * sin(lat) - tan(dec) * cos(lat))
     altitude = asin(sin(lat) * sin(dec) + cos(lat) * cos(dec) * cos(H))
-    return (azimuth=azimuth / RPD, altitude=altitude / RPD)
+    return azimuth / RPD, altitude / RPD
 end
 export equatorial2local
 
