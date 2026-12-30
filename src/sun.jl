@@ -92,6 +92,53 @@ function sun_coordinates(jd)
     return ra, dec
 end
 
+"""
+    sun_angle(time::DateTime, longitude, latitude)
+
+Compute sun angle and related quantities. This mimics the `sunAngle` function
+of the `oce` R package, although newer formulations of angles are used
+here. A test with `time=DateTime("2026-12-27T04:00:00")`,
+`longitude=-63.532` and `latitude=44.491` agrees the `sunAngle` values
+within a relative tolerance of 1e-4.
+
+# Arguments
+
+- `time` a DateTime value
+- `longitude` a numerical value giving longitude, in degrees east.
+- `latitude` a numerical value giving latitude, in degrees north.
+
+# Return
+
+`sun_angle` returns a Tuple with the following elements.
+
+- `altitude` and `azimuth` the sun's angle above horizon and angle clockwise
+  from north, both in degrees. (Note [`equatorial2local`](@ref), which is used to
+  compute `altitude` and `azimuth`, defines `azimuth` in degrees clockwise from
+  south.)
+
+- `distance` distance from earth to sun, in astronomical units. This is
+  computed with [`sun_distance`](@ref).
+
+- `diameter` diameter of sun, computed as `0.5332/distance`.
+
+- `right_ascension` and `declination` astronomical values that are provided to
+  [`equatorial2local`](@ref), to compute azimuth and altitude.
+
+"""
+function sun_angle(time::DateTime, longitude, latitude)
+    jd = datetime2julian(time)
+    ra, dec = sun_coordinates(time)
+    azi, alt = equatorial2local(ra, dec, time, longitude, latitude)
+    azi = azi - 180.0 # convert from 0=south to 0=north
+    dist = sun_distance(jd, km=false)
+    diam = 0.5332 / dist
+    return (altitude=alt, azimuth=mod(azi, 360),
+        distance=dist, diameter=diam, right_ascension=ra, declination=dec)
+end
+export sun_angle
+
+
+
 #<testing> # ---- Example 25.a: 1992 October 13, 0h TD (JDE 2448908.5) -------------------
 #<testing> # (Called 24.a in my earlier edition)
 #<testing> if abspath(PROGRAM_FILE) == @__FILE__

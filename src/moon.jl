@@ -1,5 +1,3 @@
-using Test
-
 # Meeus: Astronomical Algorithms (2nd ed.), chapter 47 -- Position of the Moon
 # Julia port of moon.py. Coefficient tables were generated directly from the
 # Python source (not retyped).
@@ -8,7 +6,7 @@ using Test
 
 using Dates
 
-export moon_ecliptic, moon_position, nutation, ecl2eq
+export moon_ecliptic, moon_position, nutation, ecl2eq, moon_angle
 
 # ---- Tables 47.A (longitude, distance) and 47.B (latitude) -----------------
 # Columns of the argument matrices: multiples of D, M, M', F.
@@ -148,7 +146,7 @@ const SIN_B = [5128122, 280602, 277693, 173237, 55413, 46271, 32573, 17198, 9266
 # ---- Chapter 47 ------------------------------------------------------------
 
 """
-    moon_ecliptic(t::Datetime) -> (lon, lat, dist, par)
+    moon_ecliptic(t::DateTime) -> (lon, lat, dist, par)
 
     moon_ecliptic(jd) -> (lon, lat, dist, par)
 
@@ -230,14 +228,15 @@ end
 
     moon_position(jd; full=false) -> ra, dec, lon, lat, dist, par
 
-With `full=false`, returns apparent equatorial geocentric coordinates of the
-Moon `(ra, dec)` in degrees.
+With `full=false` (which is the default), returns apparent equatorial
+geocentric coordinates of the Moon in a NamedTuple with elements
+`right_ascension`, and `declination`, both in degrees.
 
-With `full=true` returns `(ra, dec, lon, lat, dist, par)`, where `lon` includes
-nutation in longitude.
+With `full=true`, returns a NamedTuple that contains the above, along with
+`lon`, `lat`, `dist`, `par`.
 """
 function moon_position(t::Dates.DateTime; full=false)
-    return moon_position(datetime2julian(t, full))
+    return moon_position(datetime2julian(t); full=full)
 end
 
 function moon_position(jd; full=false)
@@ -246,8 +245,52 @@ function moon_position(jd; full=false)
     lon += psi
     eps = mean_obliquity(jd) + deps
     ra, dec = ecl2eq(lon, lat, eps)
-    return full ? (ra, dec, lon, lat, dist, par) : (ra, dec)
+    if full
+        return (right_ascension=ra, declination=dec, lon=lon, lat=lat, dist=dist, par=par)
+    else
+        return (right_ascension=ra, declination=dec)
+    end
 end
+
+"""
+    moon_angle(t::Dates.Datetime, longitude=0.0, latitude=0.0)
+
+Calculate things related to the moon. This mimics `moonAngle` in the oce R
+package, except that it uses newer formulae, and does not return as many items.
+The work is done by calling [`moon_position`](@ref) to get `right_ascension`
+and `declination`, then calling [`equatorial2local`](@ref) to compute
+`altitude` and `azimuth`.
+
+
+# Arguments
+
+- `time` a time, in UTC (not local).
+- `longitude` local longitude.
+- `latitude` local latitude.
+
+# Return value
+
+`moon_angle()` returns a named Tuple containing
+
+- `azimuth` the moon azimuth, in degrees eastward of north,
+  and mapped to the range (0, 360).
+
+- `altitude` moon altitude, in degrees from -90 to 90.
+
+- `right_ascension` in degrees.
+
+- `declination` in degrees.
+
+"""
+function moon_angle(t::Dates.DateTime, longitude=0.0, latitude=0.0)
+    #R/oce: moonAngle(t, longitude = 0, latitude = 0, useRefraction = TRUE)
+    mp = moon_position(t)
+    l = equatorial2local(mp.right_ascension, mp.declination, t, longitude, latitude)
+    return (longitude=longitude, latitude=latitude,
+        right_ascension=mp.right_ascension,
+        declination=mp.declination, altitude=l.altitude, azimuth=180+l.azimuth)
+end
+
 
 #<testing> # ---- Example 47.a: 1992 April 12, 0h TD (JDE 2448724.5) ---------------------
 #<testing> if abspath(PROGRAM_FILE) == @__FILE__

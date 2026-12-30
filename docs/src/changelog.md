@@ -10,7 +10,8 @@ Release notes:
 
 ### Added
 
--
+- `sun_angle`, which mimics the `sunAngle` in the R `oce` package.
+
 
 
 ## Changelog from version 0.2.23 to version 0.2.24
