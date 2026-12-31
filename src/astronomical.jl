@@ -1,8 +1,42 @@
-# Helper functions used by sun.jl and moon.jl.
-# In the R source these came from the `oce` package; here they are written
-# from Meeus (1982), "Astronomical Formulas for Calculators".
+# Helper functions used by sun.jl and moon.jl. These are patterned
+# on the R source in the `oce` package, although some have modifications
+# for a later Meeus textbook.
 
-using Dates
+using Dates, TimeZones
+
+
+"""
+    tz_offset(day=today(); tz="America/Halifax")
+
+Calculate the hour offset from UTC to a given timezone (on given day). (This
+was not in R/oce. Possibly there is a Julia function that does this, and this
+function may be removed if I notice such a function before February
+2027.)
+
+# Arguments
+
+- `day` a String or Date, with default being the present day
+
+- `tz` a specification of the timezone, with default being Halifax, Nova
+  Scotia, Canada
+
+# Example
+
+```julia
+using Dates, TimeZones
+tz_offset("2026-12-31", "America/Halifax") # -4.0
+tz_offset("2026-12-31", "America/Vancouver") # -7.0
+```
+
+"""
+function tz_offset(day=today(); tz="America/Halifax")
+    t0=DateTime(day)
+    tlocal = ZonedDateTime(DateTime(day), TimeZone(tz))
+    tutc=DateTime(tlocal, UTC)
+    return (t0-tutc)/Hour(1)
+end
+export tz_offset
+
 
 """
     julian_day(t::DateTime)

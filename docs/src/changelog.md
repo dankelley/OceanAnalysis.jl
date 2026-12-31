@@ -11,6 +11,8 @@ Release notes:
 ### Added
 
 - `sun_angle`, which mimics the `sunAngle` in the R `oce` package.
+- `moon_angle`, which mimics the `moonAngle` in the R `oce` package.
+- `tz_offset`, which finds number of hours between a local time and UTC.
 
 
 
